@@ -136,6 +136,10 @@ resource "aws_apigatewayv2_stage" "padrao" {
   }
 }
 
+output "id" {
+  value = aws_apigatewayv2_api.http.id
+}
+
 output "url" {
   value = aws_apigatewayv2_api.http.api_endpoint
 }
