@@ -36,6 +36,8 @@ scripts/reprocessar.sh estoque       # ou: notificacao
 scripts/reprocessar.sh outbox
 ```
 
+Se a mensagem acabou de chegar à DLQ, a contagem do SQS ainda pode ser zero, e a tarefa termina sem devolver nada: espere um minuto e rode de novo. Aconteceu no teste automático, que reprocessou 7 segundos depois da chegada.
+
 Depois, confira: DLQ com zero mensagens, nenhum pedido novo parado em `RECEBIDO` e alarme em OK (leva uns 3 minutos depois que a fila esvazia).
 
 ## Falha provocada: consumidor de estoque
