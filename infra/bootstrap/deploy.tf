@@ -97,6 +97,11 @@ data "aws_iam_policy_document" "limite_lambda" {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${local.arn_logs[0]}:*"]
   }
+  statement {
+    sid       = "Traces"
+    actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+    resources = ["*"] # o X-Ray não aceita recurso
+  }
 }
 
 resource "aws_iam_policy" "limite_lambda" {
@@ -300,6 +305,20 @@ data "aws_iam_policy_document" "deploy_eventos" {
       variable = "aws:RequestTag/projeto"
       values   = ["pedidos-aws"]
     }
+  }
+
+  statement {
+    sid = "Alarmes"
+    actions = [
+      "cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:DescribeAlarms",
+      "cloudwatch:ListTagsForResource", "cloudwatch:TagResource", "cloudwatch:UntagResource",
+    ]
+    resources = ["arn:aws:cloudwatch:${local.regiao}:${local.conta}:alarm:pedidos-aws-*"]
+  }
+  statement {
+    sid       = "Painel"
+    actions   = ["cloudwatch:PutDashboard", "cloudwatch:GetDashboard", "cloudwatch:DeleteDashboards"]
+    resources = ["arn:aws:cloudwatch::${local.conta}:dashboard/pedidos-aws-*"]
   }
 
   # Só administração: o deploy não publica, não lê e não apaga mensagem.
