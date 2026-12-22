@@ -1,0 +1,25 @@
+directory: [infra, .github/workflows]
+framework: [terraform, github_actions]
+download-external-modules: false
+quiet: true
+compact: true
+# Exceções aceitas nesta demonstração, com o motivo de cada uma.
+skip-check:
+  # Custo: criptografia usa a chave gerenciada pela AWS, sem chave KMS própria.
+  - CKV_AWS_119 # DynamoDB
+  - CKV_AWS_145 # S3
+  - CKV_AWS_158 # logs
+  - CKV_AWS_173 # variáveis das Lambdas: só o nome da tabela, nenhum segredo
+  # Custo: dados fictícios, sem cópia contínua, réplica ou retenção longa.
+  - CKV_AWS_28 # recuperação pontual do DynamoDB
+  - CKV_AWS_144 # réplica do bucket em outra região
+  - CKV_AWS_338 # log por 1 ano: aqui são 7 dias
+  # Bucket de estado acessado só pelo deploy e pelo dono; é versionado.
+  - CKV_AWS_18 # log de acesso
+  - CKV2_AWS_62 # notificação de eventos
+  # Lambda
+  - CKV_AWS_115 # a conta tem 10 execuções simultâneas; o teto fica no API Gateway
+  - CKV_AWS_116 # DLQ não se aplica a chamada síncrona
+  - CKV_AWS_117 # só fala com DynamoDB; VPC não protegeria nada a mais
+  - CKV_AWS_272 # assinatura de código: o deploy é o único que publica
+  - CKV_AWS_50 # X-Ray entra na etapa de observabilidade
