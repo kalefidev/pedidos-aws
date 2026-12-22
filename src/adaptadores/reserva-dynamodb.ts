@@ -6,8 +6,13 @@ import { type Cliente, daquiA, recusado, transacao } from './transacao.ts'
 /**
  * Baixa o estoque de todos os itens e confirma o pedido, ou cancela sem baixar nenhum.
  * O marcador do evento vai na mesma transação do efeito: repetir o evento não muda nada.
+ * Devolve o status gravado, ou `undefined` se o evento já tinha sido processado.
  */
-export async function reservarEstoque(cliente: Cliente, TableName: string, { id, pedido }: PedidoCriado) {
+export async function reservarEstoque(
+  cliente: Cliente,
+  TableName: string,
+  { id, pedido }: PedidoCriado,
+): Promise<StatusDoPedido | undefined> {
   const concluir = (status: StatusDoPedido) => [
     {
       Put: {
@@ -38,9 +43,15 @@ export async function reservarEstoque(cliente: Cliente, TableName: string, { id,
     },
   }))
 
-  let motivos = await transacao(cliente, [...concluir('CONFIRMADO'), ...baixas])
+  let status: StatusDoPedido = 'CONFIRMADO'
+  let motivos = await transacao(cliente, [...concluir(status), ...baixas])
   const semSaldo = motivos?.slice(2).some(recusado)
-  if (semSaldo && !recusado(motivos?.[0])) motivos = await transacao(cliente, concluir('CANCELADO'))
-  if (!motivos || recusado(motivos[0])) return
+  if (semSaldo && !recusado(motivos?.[0])) {
+    status = 'CANCELADO'
+    motivos = await transacao(cliente, concluir(status))
+  }
+  if (!motivos) return status
+  // Marcador já existe: evento repetido, sem efeito.
+  if (recusado(motivos[0])) return
   throw new Error(`Pedido ${pedido.id} não existe ou já foi concluído por outro evento`)
 }

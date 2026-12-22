@@ -23,4 +23,3 @@ skip-check:
   - CKV_AWS_116 # a DLQ fica na fila e no gatilho do Stream, não na função
   - CKV_AWS_117 # só fala com DynamoDB e SNS; VPC não protegeria nada a mais
   - CKV_AWS_272 # assinatura de código: o deploy é o único que publica
-  - CKV_AWS_50 # X-Ray entra na etapa de observabilidade

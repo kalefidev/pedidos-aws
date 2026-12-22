@@ -1,8 +1,8 @@
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
-import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
+import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
 import { unmarshall } from '@aws-sdk/util-dynamodb'
 import type { Posicao, RepositorioDePedidos } from '../aplicacao/pedidos.ts'
 import type { Pedido } from '../dominio/pedido.ts'
+import { clienteDynamoDB } from './observabilidade.ts'
 import { type Cliente, daquiA, transacao } from './transacao.ts'
 
 const SK_PEDIDO = 'PEDIDO'
@@ -26,7 +26,7 @@ function paraPedido(item: Record<string, unknown>): Pedido {
 
 export function repositorioDynamoDB(
   tabela: string,
-  cliente: Cliente = DynamoDBDocumentClient.from(new DynamoDBClient()),
+  cliente: Cliente = clienteDynamoDB(),
 ): RepositorioDePedidos {
   return {
     async salvar(pedido, chave, evento) {

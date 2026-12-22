@@ -1,4 +1,3 @@
-import { Logger } from '@aws-lambda-powertools/logger'
 import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   APIGatewayProxyStructuredResultV2,
@@ -7,11 +6,10 @@ import type {
 import { z } from 'zod'
 import { ErroDeCursor, ErroDeIdempotencia } from '../aplicacao/pedidos.ts'
 import { ErroDePedido } from '../dominio/pedido.ts'
+import { logger } from './observabilidade.ts'
 
 export type Evento = APIGatewayProxyEventV2WithJWTAuthorizer
 export type Resposta = APIGatewayProxyStructuredResultV2
-
-const logger = new Logger()
 
 export function json(statusCode: number, corpo: unknown, headers: Record<string, string> = {}): Resposta {
   return {
@@ -21,18 +19,28 @@ export function json(statusCode: number, corpo: unknown, headers: Record<string,
   }
 }
 
-/** Entrega o cliente do token já validado pelo API Gateway e traduz os erros em status HTTP. */
-export function rota(tratar: (evento: Evento, clienteId: string) => Promise<Resposta>) {
+/**
+ * Entrega o cliente do token já validado pelo API Gateway e traduz os erros em status HTTP.
+ * O id da requisição é o id de correlação: segue no evento até os consumidores e volta no cabeçalho.
+ */
+export function rota(tratar: (evento: Evento, clienteId: string, correlacaoId: string) => Promise<Resposta>) {
   return async (evento: Evento, contexto: Context): Promise<Resposta> => {
     logger.addContext(contexto)
+    const correlacaoId = evento.requestContext.requestId
+    const resposta = await responder(evento, correlacaoId)
+    return { ...resposta, headers: { ...resposta.headers, 'x-correlacao-id': correlacaoId } }
+  }
+
+  async function responder(evento: Evento, correlacaoId: string): Promise<Resposta> {
     try {
-      return await tratar(evento, z.string().min(1).parse(evento.requestContext.authorizer.jwt.claims.sub))
+      const clienteId = z.string().min(1).parse(evento.requestContext.authorizer.jwt.claims.sub)
+      return await tratar(evento, clienteId, correlacaoId)
     } catch (erro) {
       if (erro instanceof ErroDePedido || erro instanceof ErroDeIdempotencia) {
         return json(422, { erro: erro.message })
       }
       if (erro instanceof ErroDeCursor || erro instanceof ErroDeEntrada) return json(400, { erro: erro.message })
-      logger.error('falha não tratada', { rota: evento.routeKey, erro })
+      logger.error('falha não tratada', { correlacaoId, rota: evento.routeKey, erro })
       return json(500, { erro: 'Erro interno' })
     }
   }

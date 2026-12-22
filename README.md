@@ -1,6 +1,6 @@
 # pedidos-aws
 
-Back-end de pedidos na AWS, com TypeScript e Terraform. Projeto de demonstração, em construção: hoje tem a API com login e o processamento por eventos. Clientes, produtos e pedidos são fictícios, não há pagamento e a notificação é só registrada, não enviada.
+Back-end de pedidos na AWS, com TypeScript e Terraform. Projeto de demonstração, em construção: hoje tem a API com login, o processamento por eventos e a operação (logs, métricas, traces, alarmes e painel). Clientes, produtos e pedidos são fictícios, não há pagamento e a notificação é só registrada, não enviada.
 
 ```
 Cliente → API Gateway (JWT do Cognito) → Lambda → DynamoDB (pedido + evento, 1 transação)
@@ -25,6 +25,14 @@ Todas exigem `Authorization: Bearer <access token>`. Não há autocadastro: os u
 ```
 
 Produtos: `teclado`, `mouse`, `monitor`, `headset`, `webcam`.
+
+## Operação
+
+- **Logs** em JSON, retidos por 7 dias. O `correlacaoId` é o id da requisição no API Gateway: volta no cabeçalho `x-correlacao-id` e segue no evento até os consumidores. No Logs Insights, com os grupos `/aws/lambda/pedidos-aws-demo-*` selecionados: `filter correlacaoId = "..." | sort @timestamp`.
+- **Métricas de negócio** no namespace `PedidosAws`: pedidos publicados, confirmados e cancelados.
+- **X-Ray** nas Lambdas, com as chamadas ao DynamoDB e ao SNS. O trace não atravessa o Stream do DynamoDB; do pedido ao consumidor, quem liga os pontos é o `correlacaoId`.
+- **Alarmes:** mensagem em DLQ, mensagem parada há mais de 2 minutos, 5xx acima de 5% e p95 da API acima de 2 s. Publicam no tópico `pedidos-aws-demo-alarmes`, que não tem assinatura: para receber e-mail, inscreva o seu endereço e confirme.
+- **Painel** `pedidos-aws-demo` no CloudWatch.
 
 ## Pastas
 

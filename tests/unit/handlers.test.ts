@@ -17,7 +17,7 @@ beforeEach(() => {
 })
 
 const evento = (parte: Partial<Evento>, sub = 'ana') =>
-  ({ ...parte, requestContext: { authorizer: { jwt: { claims: { sub } } } } }) as unknown as Evento
+  ({ ...parte, requestContext: { requestId: 'req-1', authorizer: { jwt: { claims: { sub } } } } }) as unknown as Evento
 const ctx = {} as Context
 const corpo = (r: Resposta) => JSON.parse(r.body ?? '')
 const post = (body: unknown, headers: Record<string, string> = { 'idempotency-key': 'k1' }) =>
@@ -29,6 +29,13 @@ describe('POST /pedidos', () => {
     expect(r.statusCode).toBe(201)
     expect(corpo(r)).toMatchObject({ clienteId: 'ana', totalCentavos: 17_980 })
     expect(r.headers?.location).toBe(`/pedidos/${corpo(r).id}`)
+  })
+
+  it('o id da requisição volta no cabeçalho e segue no evento gravado no outbox', async () => {
+    const r = await post({ itens: [{ produtoId: 'mouse', quantidade: 1 }] })
+    expect(r.headers?.['x-correlacao-id']).toBe('req-1')
+    const { TransactItems } = send.mock.calls[0]?.[0].input as { TransactItems: { Put: { Item: object } }[] }
+    expect(TransactItems[2]?.Put.Item).toMatchObject({ PK: 'OUTBOX', evento: { correlacaoId: 'req-1' } })
   })
 
   it.each([

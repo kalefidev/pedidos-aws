@@ -29,9 +29,10 @@ export async function registrarPedido(
   chave: string,
   itens: ItemSolicitado[],
   agora = new Date(),
+  correlacaoId?: string,
 ): Promise<Pedido> {
   const pedido = criarPedido({ id: crypto.randomUUID(), clienteId, itens, agora })
-  const anterior = await repo.salvar(pedido, chave, pedidoCriado(pedido))
+  const anterior = await repo.salvar(pedido, chave, pedidoCriado(pedido, correlacaoId))
   if (!anterior) return pedido
   if (!mesmosItens(anterior.itens, itens)) {
     throw new ErroDeIdempotencia('Idempotency-Key já usada com outro corpo')
