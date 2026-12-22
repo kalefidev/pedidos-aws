@@ -5,6 +5,7 @@ import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCom
 import {
   ChangeMessageVisibilityCommand,
   DeleteMessageCommand,
+  GetQueueAttributesCommand,
   GetQueueUrlCommand,
   ReceiveMessageCommand,
   SendMessageBatchCommand,
@@ -130,6 +131,11 @@ describe.concurrent('eventos na AWS', () => {
 
     // Causa corrigida, o reprocessamento conclui o pedido atrasado.
     await gravar(atrasado)
+    // O SQS atualiza a contagem com atraso, e reprocessar antes disso não devolve nada.
+    const contagem = async () =>
+      (await sqs.send(new GetQueueAttributesCommand({ QueueUrl: dlq, AttributeNames: ['ApproximateNumberOfMessages'] })))
+        .Attributes?.ApproximateNumberOfMessages
+    await expect.poll(contagem, espera(90_000)).toBe('1')
     execFileSync('bash', ['scripts/reprocessar.sh', 'estoque'], { stdio: 'inherit' })
     await expect.poll(() => status(atrasado.id), espera(60_000)).toBe('CONFIRMADO')
     expect(await saldo('headset')).toBe(6)
