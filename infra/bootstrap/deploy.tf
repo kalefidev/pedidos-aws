@@ -1,12 +1,18 @@
 data "aws_caller_identity" "atual" {}
 
+# Sem valor padrão de propósito: quem publica em outra conta não pode herdar a confiança no repositório alheio.
+variable "repositorio_oidc" {
+  description = "Repositório como aparece no sub do token do GitHub: dono@ID/nome@ID"
+  type        = string
+}
+
 locals {
   conta  = data.aws_caller_identity.atual.account_id
   regiao = "us-east-2"
 
   # O GitHub emite o `sub` com os IDs numéricos do dono e do repositório.
   # Recriar um repo com o mesmo nome não herda o acesso.
-  sub_main = "repo:kalefidev@99693392/pedidos-aws@1507044725:ref:refs/heads/main"
+  sub_main = "repo:${var.repositorio_oidc}:ref:refs/heads/main"
 
   arn_papeis  = "arn:aws:iam::${local.conta}:role/pedidos-aws-demo-*"
   arn_tabelas = "arn:aws:dynamodb:${local.regiao}:${local.conta}:table/pedidos-aws-*"
@@ -279,12 +285,21 @@ resource "aws_iam_policy" "deploy" {
 data "aws_iam_policy_document" "deploy_eventos" {
   # Só liga gatilho em Lambda do projeto. Criar não aceita recurso, então vale a condição.
   statement {
-    sid = "Gatilhos"
-    actions = [
-      "lambda:CreateEventSourceMapping", "lambda:GetEventSourceMapping",
-      "lambda:UpdateEventSourceMapping", "lambda:DeleteEventSourceMapping",
-    ]
+    sid       = "GatilhosCriar"
+    actions   = ["lambda:CreateEventSourceMapping"]
     resources = ["*"]
+    condition {
+      test     = "ArnLike"
+      variable = "lambda:FunctionArn"
+      values   = [local.arn_funcoes]
+    }
+  }
+  statement {
+    sid = "GatilhosManter"
+    actions = [
+      "lambda:GetEventSourceMapping", "lambda:UpdateEventSourceMapping", "lambda:DeleteEventSourceMapping",
+    ]
+    resources = [local.arn_gatilhos]
     condition {
       test     = "ArnLike"
       variable = "lambda:FunctionArn"

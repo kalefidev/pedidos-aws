@@ -1,0 +1,226 @@
+openapi: 3.1.0
+info:
+  title: pedidos-aws
+  version: 1.0.0
+  license:
+    name: MIT
+    identifier: MIT
+  description: |
+    API de pedidos de um projeto de demonstração: clientes e produtos são fictícios e não há pagamento.
+    Não há autocadastro. Toda rota exige o **access token** do Cognito.
+
+    Respostas com `message` vêm do API Gateway, antes da Lambda. Respostas com `erro` vêm da aplicação
+    e trazem o cabeçalho `x-correlacao-id`.
+
+servers:
+  - url: https://xsoxdik1gk.execute-api.us-east-2.amazonaws.com
+    description: demonstração
+
+security:
+  - cognito: []
+
+paths:
+  /pedidos:
+    post:
+      operationId: criarPedido
+      summary: Cria um pedido
+      description: |
+        O preço vem do catálogo do servidor. O pedido nasce `RECEBIDO` e muda depois, de forma assíncrona.
+        Repetir a mesma `Idempotency-Key` com o mesmo corpo (mesmos itens, na mesma ordem) devolve o pedido
+        original, com o status que ele tinha na criação. A chave vale por 1 dia e é separada por cliente.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: '^[\x21-\x7e]{1,255}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovoPedido' }
+            example: { itens: [{ produtoId: teclado, quantidade: 1 }] }
+      responses:
+        '201':
+          description: Pedido criado, ou o mesmo de antes quando a chave se repete.
+          headers:
+            location:
+              schema: { type: string }
+            x-correlacao-id: { $ref: '#/components/headers/CorrelacaoId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pedido' }
+        '400': { $ref: '#/components/responses/EntradaInvalida' }
+        '401': { $ref: '#/components/responses/SemToken' }
+        '403': { $ref: '#/components/responses/TokenSemEscopo' }
+        '422':
+          description: >-
+            Pedido sem itens, produto inexistente ou repetido, quantidade fora de 1 a 100,
+            ou `Idempotency-Key` já usada com outro corpo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+        '429': { $ref: '#/components/responses/Limite' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+    get:
+      operationId: listarPedidos
+      summary: Lista os pedidos do cliente, do mais novo ao mais antigo
+      description: A listagem é eventualmente consistente; um pedido recém-criado pode demorar um instante.
+      parameters:
+        - name: limite
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: cursor
+          in: query
+          description: O `proximoCursor` da página anterior.
+          schema: { type: string, maxLength: 512 }
+      responses:
+        '200':
+          description: Uma página. Sem `proximoCursor`, acabou.
+          headers:
+            x-correlacao-id: { $ref: '#/components/headers/CorrelacaoId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pagina' }
+        '400': { $ref: '#/components/responses/EntradaInvalida' }
+        '401': { $ref: '#/components/responses/SemToken' }
+        '403': { $ref: '#/components/responses/TokenSemEscopo' }
+        '429': { $ref: '#/components/responses/Limite' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+  /pedidos/{id}:
+    get:
+      operationId: buscarPedido
+      summary: Lê um pedido
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: O pedido.
+          headers:
+            x-correlacao-id: { $ref: '#/components/headers/CorrelacaoId' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Pedido' }
+        '401': { $ref: '#/components/responses/SemToken' }
+        '403': { $ref: '#/components/responses/TokenSemEscopo' }
+        '404':
+          description: Não existe, é de outro cliente ou o id não é um UUID. A resposta é a mesma.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+        '429': { $ref: '#/components/responses/Limite' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+        '503': { $ref: '#/components/responses/Indisponivel' }
+
+components:
+  securitySchemes:
+    cognito:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token do Cognito (fluxo USER_PASSWORD_AUTH). O ID token é recusado com 403.
+
+  headers:
+    CorrelacaoId:
+      description: Id da requisição; aparece nos logs até os consumidores.
+      schema: { type: string }
+
+  schemas:
+    Produto:
+      type: string
+      enum: [teclado, mouse, monitor, headset, webcam]
+    NovoPedido:
+      type: object
+      additionalProperties: false
+      required: [itens]
+      properties:
+        itens:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [produtoId, quantidade]
+            properties:
+              produtoId: { $ref: '#/components/schemas/Produto' }
+              quantidade: { type: integer, minimum: 1, maximum: 100 }
+    Pedido:
+      type: object
+      additionalProperties: false
+      required: [id, clienteId, status, criadoEm, itens, totalCentavos]
+      properties:
+        id: { type: string, format: uuid }
+        clienteId: { type: string, description: '`sub` do token' }
+        status: { type: string, enum: [RECEBIDO, CONFIRMADO, CANCELADO] }
+        criadoEm: { type: string, format: date-time }
+        itens:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [produtoId, quantidade, precoCentavos]
+            properties:
+              produtoId: { $ref: '#/components/schemas/Produto' }
+              quantidade: { type: integer }
+              precoCentavos: { type: integer }
+        totalCentavos: { type: integer }
+    Pagina:
+      type: object
+      additionalProperties: false
+      required: [pedidos]
+      properties:
+        pedidos:
+          type: array
+          items: { $ref: '#/components/schemas/Pedido' }
+        proximoCursor: { type: string }
+    Erro:
+      type: object
+      additionalProperties: false
+      required: [erro]
+      properties:
+        erro: { type: string }
+    ErroDoGateway:
+      type: object
+      required: [message]
+      properties:
+        message: { type: string }
+
+  responses:
+    EntradaInvalida:
+      description: JSON, cabeçalho, parâmetro ou cursor com formato inválido.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+    SemToken:
+      description: Token ausente, inválido ou vencido.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErroDoGateway' }
+    TokenSemEscopo:
+      description: Token válido sem o escopo de acesso, como o ID token.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErroDoGateway' }
+    Limite:
+      description: Acima de 20 requisições por segundo (rajada de 40).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErroDoGateway' }
+    ErroInterno:
+      description: Falha não tratada (`erro`) ou da integração (`message`).
+      content:
+        application/json:
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/Erro'
+              - $ref: '#/components/schemas/ErroDoGateway'
+    Indisponivel:
+      description: Sem Lambda disponível; a conta tem 10 execuções simultâneas.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErroDoGateway' }

@@ -28,6 +28,8 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run lint
       - run: npm run tipos
+      - name: OpenAPI
+        run: npx --yes @redocly/cli@2.98.0 lint docs/openapi.yaml
       - run: npm test
       - run: npm run test:banco
       - run: bash tests/trava-custo.test.sh
