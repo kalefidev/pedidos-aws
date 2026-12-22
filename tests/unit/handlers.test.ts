@@ -73,7 +73,7 @@ describe('GET /pedidos/{id}', () => {
   const get = (sub: string, pid = id) => buscar(evento({ pathParameters: { id: pid } }, sub), ctx)
 
   it('200 para o dono; alheio, inexistente e id malformado respondem o mesmo 404', async () => {
-    send.mockImplementation(async () => ({ Item: { id, clienteId: 'ana' } }))
+    send.mockImplementation(async () => ({ Item: { id, clienteId: 'ana', itens: [] } }))
     expect((await get('ana')).statusCode).toBe(200)
     const alheio = await get('bia')
     send.mockImplementation(async () => ({}))

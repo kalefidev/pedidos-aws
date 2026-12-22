@@ -31,6 +31,12 @@ describe('repositorioDynamoDB', () => {
     expect(enviado()).toMatchObject({ Key: { PK: 'PEDIDO#p1', SK: 'PEDIDO' }, ConsistentRead: true })
   })
 
+  it('devolve os campos sempre na mesma ordem: o DynamoDB não guarda a ordem dentro de itens', async () => {
+    const itens = [{ precoCentavos: 8_990, quantidade: 1, produtoId: 'mouse' }]
+    const { repo } = montar({ Item: { ...chaves, ...pedido, itens } })
+    expect(JSON.stringify(await repo.porId('p1'))).toBe(JSON.stringify(pedido))
+  })
+
   it('lista só a partição do cliente e remonta a chave inicial com o cliente do token', async () => {
     const { repo, enviado } = montar({ Items: [{ ...chaves, ...pedido }], LastEvaluatedKey: chaves })
     const pagina = await repo.doCliente('ana', 1, { criadoEm: pedido.criadoEm, id: 'p1' })

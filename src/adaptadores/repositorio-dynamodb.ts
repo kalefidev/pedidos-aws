@@ -18,7 +18,9 @@ function chaves({ clienteId, criadoEm, id }: Pick<Pedido, 'clienteId' | 'criadoE
 }
 
 function paraPedido(item: Record<string, unknown>): Pedido {
-  const { id, clienteId, status, criadoEm, itens, totalCentavos } = item as unknown as Pedido
+  const { id, clienteId, status, criadoEm, totalCentavos, ...resto } = item as unknown as Pedido
+  // O DynamoDB devolve os campos de um mapa em qualquer ordem; a resposta repetida tem que ser idêntica.
+  const itens = resto.itens.map(({ produtoId, quantidade, precoCentavos }) => ({ produtoId, quantidade, precoCentavos }))
   return { id, clienteId, status, criadoEm, itens, totalCentavos }
 }
 
