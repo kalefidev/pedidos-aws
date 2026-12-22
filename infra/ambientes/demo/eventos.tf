@@ -3,6 +3,13 @@ resource "aws_sns_topic" "pedidos" {
   name = "${local.prefixo}-pedidos"
 }
 
+# Recebe o aviso de lote desistido. O evento em si continua no outbox.
+resource "aws_sqs_queue" "publicador_dlq" {
+  name                      = "${local.prefixo}-publicar-eventos-dlq"
+  sqs_managed_sse_enabled   = true
+  message_retention_seconds = 1209600 # 14 dias
+}
+
 data "aws_iam_policy_document" "publicador" {
   statement {
     sid = "LerStream"
@@ -16,6 +23,11 @@ data "aws_iam_policy_document" "publicador" {
     sid       = "Publicar"
     actions   = ["sns:Publish"]
     resources = [aws_sns_topic.pedidos.arn]
+  }
+  statement {
+    sid       = "AvisarDesistencia"
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.publicador_dlq.arn]
   }
   statement {
     sid       = "TirarDoOutbox"
@@ -47,6 +59,12 @@ resource "aws_lambda_event_source_mapping" "outbox" {
   bisect_batch_on_function_error = true
   maximum_retry_attempts         = 5
   parallelization_factor         = 1
+
+  destination_config {
+    on_failure {
+      destination_arn = aws_sqs_queue.publicador_dlq.arn
+    }
+  }
 
   # Trava contra laço: gravação de pedido, estoque ou marcador não chama a Lambda, e
   # apagar do outbox também não. MODIFY só acontece no reenvio manual.

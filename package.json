@@ -12,7 +12,8 @@
     "tipos": "tsc --noEmit",
     "test": "vitest run --project unit",
     "test:banco": "vitest run --project banco",
-    "test:integracao": "vitest run --project integracao"
+    "test:integracao": "vitest run --project integracao",
+    "test:eventos": "vitest run --project eventos"
   },
   "dependencies": {
     "@aws-lambda-powertools/batch": "^2.37.0",

@@ -1,4 +1,4 @@
-# Uma fila inscrita no tópico e a Lambda que a consome.
+# Uma fila inscrita no tópico, a DLQ dela e a Lambda que a consome.
 variable "nome" {
   type = string
 }
@@ -12,12 +12,23 @@ variable "funcao_arn" {
   type        = string
 }
 
+resource "aws_sqs_queue" "dlq" {
+  name                      = "${var.nome}-dlq"
+  sqs_managed_sse_enabled   = true
+  message_retention_seconds = 1209600 # 14 dias, o máximo
+}
+
 resource "aws_sqs_queue" "esta" {
   name                       = var.nome
   sqs_managed_sse_enabled    = true
   visibility_timeout_seconds = 60     # 6 vezes o tempo limite da Lambda
   receive_wait_time_seconds  = 20     # long polling: menos chamadas com a fila vazia
   message_retention_seconds  = 345600 # 4 dias
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.dlq.arn
+    maxReceiveCount     = 3
+  })
 }
 
 data "aws_iam_policy_document" "fila" {

@@ -1,52 +1,7 @@
 // Roda contra a API publicada, com dois clientes temporários do Cognito.
-import {
-  AdminCreateUserCommand,
-  AdminDeleteUserCommand,
-  AdminSetUserPasswordCommand,
-  CognitoIdentityProviderClient,
-  InitiateAuthCommand,
-} from '@aws-sdk/client-cognito-identity-provider'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { chamar, novoCliente } from './apoio.ts'
 
-const variavel = (nome: string) => {
-  const valor = process.env[nome]
-  if (!valor) throw new Error(`Defina ${nome}`)
-  return valor
-}
-const url = variavel('API_URL')
-const UserPoolId = variavel('USER_POOL_ID')
-const ClientId = variavel('CLIENT_ID')
-
-const cognito = new CognitoIdentityProviderClient({ region: 'us-east-2' })
-const usuarios: string[] = []
-
-async function novoCliente() {
-  const email = `teste-${crypto.randomUUID()}@example.com`
-  const Password = `Aa1!${crypto.randomUUID()}`
-  await cognito.send(new AdminCreateUserCommand({ UserPoolId, Username: email, MessageAction: 'SUPPRESS' }))
-  usuarios.push(email)
-  await cognito.send(new AdminSetUserPasswordCommand({ UserPoolId, Username: email, Password, Permanent: true }))
-  const { AuthenticationResult } = await cognito.send(
-    new InitiateAuthCommand({
-      ClientId,
-      AuthFlow: 'USER_PASSWORD_AUTH',
-      AuthParameters: { USERNAME: email, PASSWORD: Password },
-    }),
-  )
-  if (!AuthenticationResult?.AccessToken || !AuthenticationResult.IdToken) throw new Error('Login falhou')
-  return { acesso: AuthenticationResult.AccessToken, id: AuthenticationResult.IdToken }
-}
-
-const chamar = (caminho: string, token?: string, corpo?: unknown, chave: string = crypto.randomUUID()) =>
-  fetch(url + caminho, {
-    method: corpo === undefined ? 'GET' : 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'idempotency-key': chave,
-      ...(token && { authorization: `Bearer ${token}` }),
-    },
-    ...(corpo !== undefined && { body: JSON.stringify(corpo) }),
-  })
 const compra = { itens: [{ produtoId: 'mouse', quantidade: 2 }] }
 
 let ana: Awaited<ReturnType<typeof novoCliente>>
@@ -54,9 +9,6 @@ let bia: typeof ana
 beforeAll(async () => {
   ana = await novoCliente()
   bia = await novoCliente()
-})
-afterAll(async () => {
-  await Promise.all(usuarios.map((Username) => cognito.send(new AdminDeleteUserCommand({ UserPoolId, Username }))))
 })
 
 describe('API publicada', () => {
@@ -78,18 +30,26 @@ describe('API publicada', () => {
   it('cria e lê o próprio pedido; pedido alheio → 404', async () => {
     const criado = await chamar('/pedidos', ana.acesso, compra)
     expect(criado.status).toBe(201)
-    const pedido = (await criado.json()) as { id: string; totalCentavos: number }
-    expect(pedido.totalCentavos).toBe(17_980)
+    const pedido = (await criado.json()) as { id: string }
+    expect(pedido).toMatchObject({ status: 'RECEBIDO', totalCentavos: 17_980 })
 
     const caminho = `/pedidos/${pedido.id}`
     const lido = await chamar(caminho, ana.acesso)
-    expect([lido.status, await lido.json()]).toEqual([200, pedido])
+    // O status pode já ter mudado: a reserva de estoque é assíncrona.
+    expect([lido.status, await lido.json()]).toEqual([200, { ...pedido, status: expect.any(String) }])
 
     const alheio = await chamar(caminho, bia.acesso)
     const inexistente = await chamar(`/pedidos/${crypto.randomUUID()}`, bia.acesso)
     expect([alheio.status, inexistente.status]).toEqual([404, 404])
     expect(await alheio.text()).toBe(await inexistente.text())
   })
+
+  it('o pedido sai de RECEBIDO sozinho: outbox, SNS, SQS e reserva de estoque', async () => {
+    const { id } = (await (await chamar('/pedidos', ana.acesso, compra)).json()) as { id: string }
+    const status = async () =>
+      ((await (await chamar(`/pedidos/${id}`, ana.acesso)).json()) as { status: string }).status
+    await expect.poll(status, { timeout: 45_000, interval: 1_000 }).toMatch(/^(CONFIRMADO|CANCELADO)$/)
+  }, 60_000)
 
   it('mesma Idempotency-Key: repetição simultânea cria um pedido só; outro corpo → 422; sem chave → 400', async () => {
     const chave = crypto.randomUUID()
