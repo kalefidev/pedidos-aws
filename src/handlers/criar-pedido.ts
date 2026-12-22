@@ -1,0 +1,16 @@
+import { z } from 'zod'
+import { json, lerCorpo, rota, validar, variavel } from '../adaptadores/http.ts'
+import { repositorioDynamoDB } from '../adaptadores/repositorio-dynamodb.ts'
+import { registrarPedido } from '../aplicacao/pedidos.ts'
+
+const repo = repositorioDynamoDB(variavel('TABELA'))
+
+const formato = z.strictObject({
+  itens: z.array(z.strictObject({ produtoId: z.string().max(64), quantidade: z.number() })).max(50),
+})
+
+export const handler = rota(async (evento, clienteId) => {
+  const { itens } = validar(formato, lerCorpo(evento))
+  const pedido = await registrarPedido(repo, clienteId, itens)
+  return json(201, pedido, { location: `/pedidos/${pedido.id}` })
+})
