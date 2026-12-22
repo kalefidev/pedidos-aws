@@ -27,7 +27,7 @@ export function repositorioDynamoDB(
   cliente: Cliente = DynamoDBDocumentClient.from(new DynamoDBClient()),
 ): RepositorioDePedidos {
   return {
-    async salvar(pedido, chave) {
+    async salvar(pedido, chave, evento) {
       const motivos = await transacao(cliente, [
         {
           Put: {
@@ -47,6 +47,9 @@ export function repositorioDynamoDB(
             ConditionExpression: 'attribute_not_exists(PK)',
           },
         },
+        // Outbox: o Stream entrega este item à Lambda que publica o evento.
+        // ponytail: uma partição só, até ~1.000 gravações por segundo; dividir a chave se passar disso.
+        { Put: { TableName: tabela, Item: { PK: 'OUTBOX', SK: evento.id, evento } } },
       ])
       if (!motivos) return undefined
       const existente = motivos[0]?.Item

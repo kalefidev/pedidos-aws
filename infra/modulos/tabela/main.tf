@@ -14,6 +14,10 @@ resource "aws_dynamodb_table" "esta" {
   range_key                   = "SK"
   deletion_protection_enabled = var.proteger_exclusao
 
+  # Alimenta o publicador do outbox. Só a imagem nova: a antiga não é usada.
+  stream_enabled   = true
+  stream_view_type = "NEW_IMAGE"
+
   ttl {
     attribute_name = "expiraEm"
     enabled        = true
@@ -57,4 +61,8 @@ output "nome" {
 
 output "arn" {
   value = aws_dynamodb_table.esta.arn
+}
+
+output "stream_arn" {
+  value = aws_dynamodb_table.esta.stream_arn
 }

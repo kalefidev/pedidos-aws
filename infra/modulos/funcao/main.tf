@@ -95,3 +95,7 @@ output "nome" {
 output "invoke_arn" {
   value = aws_lambda_function.esta.invoke_arn
 }
+
+output "arn" {
+  value = aws_lambda_function.esta.arn
+}

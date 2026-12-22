@@ -7,7 +7,8 @@ variable "proteger_exclusao" {
 data "aws_caller_identity" "atual" {}
 
 locals {
-  prefixo = "pedidos-aws-demo"
+  prefixo    = "pedidos-aws-demo"
+  limite_arn = "arn:aws:iam::${data.aws_caller_identity.atual.account_id}:policy/pedidos-aws-limite-lambda"
 
   # Cada função recebe só a ação que usa, só no recurso que usa.
   funcoes = {
@@ -40,7 +41,7 @@ module "funcao" {
   pasta      = "${path.root}/../../../dist/${each.key}"
   ambiente   = { TABELA = module.tabela.nome }
   politica   = data.aws_iam_policy_document.acesso[each.key].json
-  limite_arn = "arn:aws:iam::${data.aws_caller_identity.atual.account_id}:policy/pedidos-aws-limite-lambda"
+  limite_arn = local.limite_arn
 }
 
 module "api" {
