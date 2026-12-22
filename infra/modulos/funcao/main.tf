@@ -39,10 +39,15 @@ data "aws_iam_policy_document" "confianca" {
   }
 }
 
+# O que toda função precisa para ser observada: o próprio log e o envio de traces.
 data "aws_iam_policy_document" "logs" {
   statement {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.logs.arn}:*"]
+  }
+  statement {
+    actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+    resources = ["*"] # o X-Ray não aceita recurso
   }
 }
 
@@ -79,6 +84,11 @@ resource "aws_lambda_function" "esta" {
   source_code_hash = data.archive_file.pacote.output_base64sha256
   memory_size      = 512
   timeout          = 10
+
+  # Amostragem fixa da Lambda: 1 trace por segundo e 5% do restante (100 mil por mês são gratuitos).
+  tracing_config {
+    mode = "Active"
+  }
 
   environment {
     variables = merge(var.ambiente, { POWERTOOLS_SERVICE_NAME = var.nome })

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { json, lerCorpo, rota, validar, variavel } from '../adaptadores/http.ts'
+import { logger } from '../adaptadores/observabilidade.ts'
 import { repositorioDynamoDB } from '../adaptadores/repositorio-dynamodb.ts'
 import { registrarPedido } from '../aplicacao/pedidos.ts'
 
@@ -11,9 +12,10 @@ const formato = z.strictObject({
 
 const cabecalhos = z.object({ 'idempotency-key': z.string().regex(/^[\x21-\x7e]{1,255}$/) })
 
-export const handler = rota(async (evento, clienteId) => {
+export const handler = rota(async (evento, clienteId, correlacaoId) => {
   const chave = validar(cabecalhos, evento.headers)['idempotency-key']
   const { itens } = validar(formato, lerCorpo(evento))
-  const pedido = await registrarPedido(repo, clienteId, chave, itens)
+  const pedido = await registrarPedido(repo, clienteId, chave, itens, new Date(), correlacaoId)
+  logger.info('pedido aceito', { correlacaoId, pedidoId: pedido.id })
   return json(201, pedido, { location: `/pedidos/${pedido.id}` })
 })
