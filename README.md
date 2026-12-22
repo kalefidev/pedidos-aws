@@ -34,6 +34,8 @@ Produtos: `teclado`, `mouse`, `monitor`, `headset`, `webcam`.
 - **Alarmes:** mensagem em DLQ, mensagem parada há mais de 2 minutos, 5xx acima de 5% e p95 da API acima de 2 s. Publicam no tópico `pedidos-aws-demo-alarmes`, que não tem assinatura: para receber e-mail, inscreva o seu endereço e confirme.
 - **Painel** `pedidos-aws-demo` no CloudWatch.
 
+O [runbook](docs/runbook.md) tem o que fazer em cada alarme, o relato de uma falha provocada no consumidor de estoque (30 pedidos parados na DLQ e recuperados, nenhum perdido) e os números do teste de carga, que roda com `carga/rodar.sh`.
+
 ## Pastas
 
 ```
@@ -44,8 +46,10 @@ src/handlers      uma entrada por Lambda
 infra/bootstrap   estado remoto, OIDC do GitHub, papel de deploy e trava de custo
 infra/modulos     tabela, função, fila e api
 infra/ambientes   ambiente demo
+carga             teste de carga (k6)
 docs/adr          decisões
-scripts           reprocessamento da DLQ e do outbox
+docs/runbook.md   alarmes, falha provocada e carga
+scripts           reprocessamento da DLQ e do outbox, gráficos do painel
 ```
 
 ## Rodar os testes
