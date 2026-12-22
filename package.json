@@ -11,16 +11,22 @@
     "lint": "eslint .",
     "tipos": "tsc --noEmit",
     "test": "vitest run --project unit",
-    "test:integracao": "vitest run --project integracao"
+    "test:banco": "vitest run --project banco",
+    "test:integracao": "vitest run --project integracao",
+    "test:eventos": "vitest run --project eventos"
   },
   "dependencies": {
+    "@aws-lambda-powertools/batch": "^2.37.0",
     "@aws-lambda-powertools/logger": "^2.37.0",
     "@aws-sdk/client-dynamodb": "^3.1195.0",
+    "@aws-sdk/client-sns": "^3.1195.0",
     "@aws-sdk/lib-dynamodb": "^3.1195.0",
+    "@aws-sdk/util-dynamodb": "^3.996.11",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.1195.0",
+    "@aws-sdk/client-sqs": "^3.1195.0",
     "@types/aws-lambda": "^8.10.166",
     "@types/node": "^24.19.5",
     "esbuild": "^0.28.2",

@@ -1,11 +1,16 @@
 import { z } from 'zod'
 import { criarPedido, type ItemSolicitado, type Pedido } from '../dominio/pedido.ts'
+import { type PedidoCriado, pedidoCriado } from './eventos.ts'
 
 /** Onde a página parou. Não leva o cliente: ele vem sempre do token. */
 export type Posicao = Pick<Pedido, 'criadoEm' | 'id'>
 
 export interface RepositorioDePedidos {
-  salvar(pedido: Pedido): Promise<void>
+  /**
+   * Grava pedido e evento juntos ou não grava nenhum dos dois.
+   * Se o cliente já usou a chave, não grava nada e devolve o pedido criado com ela.
+   */
+  salvar(pedido: Pedido, chave: string, evento: PedidoCriado): Promise<Pedido | undefined>
   porId(id: string): Promise<Pedido | undefined>
   /** Do mais novo ao mais antigo. */
   doCliente(
@@ -16,17 +21,27 @@ export interface RepositorioDePedidos {
 }
 
 export class ErroDeCursor extends Error {}
+export class ErroDeIdempotencia extends Error {}
 
 export async function registrarPedido(
   repo: RepositorioDePedidos,
   clienteId: string,
+  chave: string,
   itens: ItemSolicitado[],
   agora = new Date(),
 ): Promise<Pedido> {
   const pedido = criarPedido({ id: crypto.randomUUID(), clienteId, itens, agora })
-  await repo.salvar(pedido)
-  return pedido
+  const anterior = await repo.salvar(pedido, chave, pedidoCriado(pedido))
+  if (!anterior) return pedido
+  if (!mesmosItens(anterior.itens, itens)) {
+    throw new ErroDeIdempotencia('Idempotency-Key já usada com outro corpo')
+  }
+  return anterior
 }
+
+const mesmosItens = (a: ItemSolicitado[], b: ItemSolicitado[]) =>
+  a.length === b.length &&
+  a.every((item, i) => item.produtoId === b[i]?.produtoId && item.quantidade === b[i].quantidade)
 
 /** Pedido alheio responde igual a inexistente, para não revelar que o id existe. */
 export async function buscarPedido(

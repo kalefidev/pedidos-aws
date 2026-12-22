@@ -1,16 +1,20 @@
 # pedidos-aws
 
-Back-end de pedidos na AWS, com TypeScript e Terraform. Projeto de demonstração, em construção: hoje tem a API com login; os eventos entram na próxima etapa. Clientes, produtos e pedidos são fictícios e não há pagamento.
+Back-end de pedidos na AWS, com TypeScript e Terraform. Projeto de demonstração, em construção: hoje tem a API com login e o processamento por eventos. Clientes, produtos e pedidos são fictícios, não há pagamento e a notificação é só registrada, não enviada.
 
 ```
-Cliente → API Gateway (JWT do Cognito) → Lambda → DynamoDB
+Cliente → API Gateway (JWT do Cognito) → Lambda → DynamoDB (pedido + evento, 1 transação)
+DynamoDB Streams → Lambda publicadora → SNS → SQS estoque     → Lambda que reserva o estoque
+                                            → SQS notificação → Lambda que registra a notificação
 ```
+
+O pedido nasce `RECEBIDO` e vira `CONFIRMADO` ou, sem saldo, `CANCELADO`. Evento repetido não tem efeito, e mensagem que falha 3 vezes vai para a DLQ da fila sem travar as outras. O porquê de cada escolha está no [ADR 0002](docs/adr/0002-eventos.md).
 
 ## API
 
 | Rota | O que faz |
 |---|---|
-| `POST /pedidos` | Cria um pedido. O preço vem do catálogo do servidor. |
+| `POST /pedidos` | Cria um pedido. O preço vem do catálogo do servidor. Exige `Idempotency-Key`: repetir a chave com o mesmo corpo devolve a mesma resposta; com outro corpo, 422. |
 | `GET /pedidos/{id}` | Lê um pedido. Pedido de outro cliente responde 404, igual a inexistente. |
 | `GET /pedidos?limite=20&cursor=...` | Lista os pedidos do cliente, do mais novo ao mais antigo. |
 
@@ -30,9 +34,10 @@ src/aplicacao     casos de uso e cursor
 src/adaptadores   DynamoDB e HTTP
 src/handlers      uma entrada por Lambda
 infra/bootstrap   estado remoto, OIDC do GitHub, papel de deploy e trava de custo
-infra/modulos     tabela, função e api
+infra/modulos     tabela, função, fila e api
 infra/ambientes   ambiente demo
 docs/adr          decisões
+scripts           reprocessamento da DLQ e do outbox
 ```
 
 ## Rodar os testes
@@ -42,10 +47,22 @@ npm ci
 npm run lint
 npm run tipos
 npm test
+npm run test:banco   # precisa do DynamoDB Local; endereço em DYNAMODB_LOCAL (padrão http://localhost:8000)
 bash tests/trava-custo.test.sh
 ```
 
-`npm run test:integracao` roda contra a API publicada e precisa de `API_URL`, `USER_POOL_ID`, `CLIENT_ID` e credencial da AWS.
+`npm run test:integracao` roda contra a API publicada e precisa de `API_URL`, `USER_POOL_ID`, `CLIENT_ID` e credencial da AWS. `npm run test:eventos` usa as mesmas variáveis e prova na AWS que evento repetido não baixa estoque duas vezes, que 20 pedidos para 5 unidades dão 5 confirmados e que mensagem inválida não trava as outras. Leva cerca de 4 minutos, mexe na tabela e nas filas e por isso roda à mão, com credencial de administrador.
+
+## Reprocessar o que falhou
+
+Corrigida a causa:
+
+```
+scripts/reprocessar.sh estoque       # devolve as mensagens da DLQ à fila (ou: notificacao)
+scripts/reprocessar.sh outbox        # publica de novo os eventos parados no outbox
+```
+
+Repetir é seguro: os consumidores ignoram evento já processado.
 
 ## Deploy
 

@@ -1,7 +1,9 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
-import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
+import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb'
+import { unmarshall } from '@aws-sdk/util-dynamodb'
 import type { Posicao, RepositorioDePedidos } from '../aplicacao/pedidos.ts'
 import type { Pedido } from '../dominio/pedido.ts'
+import { type Cliente, daquiA, transacao } from './transacao.ts'
 
 const SK_PEDIDO = 'PEDIDO'
 
@@ -22,17 +24,37 @@ function paraPedido(item: Record<string, unknown>): Pedido {
 
 export function repositorioDynamoDB(
   tabela: string,
-  cliente: Pick<DynamoDBDocumentClient, 'send'> = DynamoDBDocumentClient.from(new DynamoDBClient()),
+  cliente: Cliente = DynamoDBDocumentClient.from(new DynamoDBClient()),
 ): RepositorioDePedidos {
   return {
-    async salvar(pedido) {
-      await cliente.send(
-        new PutCommand({
-          TableName: tabela,
-          Item: { ...chaves(pedido), ...pedido },
-          ConditionExpression: 'attribute_not_exists(PK)',
-        }),
-      )
+    async salvar(pedido, chave, evento) {
+      const motivos = await transacao(cliente, [
+        {
+          Put: {
+            TableName: tabela,
+            // Guarda a resposta original: o status do pedido muda depois.
+            Item: { PK: `IDEMPOTENCIA#${pedido.clienteId}`, SK: chave, pedido, expiraEm: daquiA(1) },
+            // O TTL apaga com atraso; chave vencida já conta como livre.
+            ConditionExpression: 'attribute_not_exists(PK) OR expiraEm < :agora',
+            ExpressionAttributeValues: { ':agora': daquiA(0) },
+            ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
+          },
+        },
+        {
+          Put: {
+            TableName: tabela,
+            Item: { ...chaves(pedido), ...pedido },
+            ConditionExpression: 'attribute_not_exists(PK)',
+          },
+        },
+        // Outbox: o Stream entrega este item à Lambda que publica o evento.
+        // ponytail: uma partição só, até ~1.000 gravações por segundo; dividir a chave se passar disso.
+        { Put: { TableName: tabela, Item: { PK: 'OUTBOX', SK: evento.id, evento } } },
+      ])
+      if (!motivos) return undefined
+      const existente = motivos[0]?.Item
+      if (!existente) throw new Error(`Pedido ${pedido.id} já existe`)
+      return paraPedido(unmarshall(existente).pedido)
     },
 
     async porId(id) {

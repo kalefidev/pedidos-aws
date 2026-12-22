@@ -7,10 +7,12 @@ export interface ItemSolicitado {
   quantidade: number
 }
 
+export type StatusDoPedido = 'RECEBIDO' | 'CONFIRMADO' | 'CANCELADO'
+
 export interface Pedido {
   id: string
   clienteId: string
-  status: 'RECEBIDO'
+  status: StatusDoPedido
   /** ISO 8601 em UTC: ordena como texto. */
   criadoEm: string
   itens: (ItemSolicitado & { precoCentavos: number })[]
