@@ -6,3 +6,6 @@ export const PRECOS_CENTAVOS: ReadonlyMap<string, number> = new Map([
   ['headset', 32_900],
   ['webcam', 27_500],
 ])
+
+/** Saldo de um produto que ainda não teve nenhuma baixa. */
+export const ESTOQUE_INICIAL = 1_000

@@ -59,3 +59,46 @@ resource "aws_lambda_event_source_mapping" "outbox" {
     }
   }
 }
+
+locals {
+  # Fila => Lambda que a consome e o que ela pode gravar na tabela.
+  consumidores = {
+    estoque     = { funcao = "reservar-estoque", acoes = ["dynamodb:PutItem", "dynamodb:UpdateItem"] }
+    notificacao = { funcao = "registrar-notificacao", acoes = ["dynamodb:PutItem"] }
+  }
+}
+
+data "aws_iam_policy_document" "consumidor" {
+  for_each = local.consumidores
+
+  statement {
+    sid       = "Gravar"
+    actions   = each.value.acoes
+    resources = [module.tabela.arn]
+  }
+  statement {
+    sid       = "Consumir"
+    actions   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
+    resources = ["arn:aws:sqs:us-east-2:${data.aws_caller_identity.atual.account_id}:${local.prefixo}-${each.key}"]
+  }
+}
+
+module "consumidor" {
+  source   = "../../modulos/funcao"
+  for_each = local.consumidores
+
+  nome       = "${local.prefixo}-${each.value.funcao}"
+  pasta      = "${path.root}/../../../dist/${each.value.funcao}"
+  ambiente   = { TABELA = module.tabela.nome }
+  politica   = data.aws_iam_policy_document.consumidor[each.key].json
+  limite_arn = local.limite_arn
+}
+
+module "fila" {
+  source   = "../../modulos/fila"
+  for_each = local.consumidores
+
+  nome       = "${local.prefixo}-${each.key}"
+  topico_arn = aws_sns_topic.pedidos.arn
+  funcao_arn = module.consumidor[each.key].arn
+}
