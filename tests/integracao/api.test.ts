@@ -37,10 +37,14 @@ async function novoCliente() {
   return { acesso: AuthenticationResult.AccessToken, id: AuthenticationResult.IdToken }
 }
 
-const chamar = (caminho: string, token?: string, corpo?: unknown) =>
+const chamar = (caminho: string, token?: string, corpo?: unknown, chave: string = crypto.randomUUID()) =>
   fetch(url + caminho, {
     method: corpo === undefined ? 'GET' : 'POST',
-    headers: { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) },
+    headers: {
+      'content-type': 'application/json',
+      'idempotency-key': chave,
+      ...(token && { authorization: `Bearer ${token}` }),
+    },
     ...(corpo !== undefined && { body: JSON.stringify(corpo) }),
   })
 const compra = { itens: [{ produtoId: 'mouse', quantidade: 2 }] }
@@ -85,6 +89,18 @@ describe('API publicada', () => {
     const inexistente = await chamar(`/pedidos/${crypto.randomUUID()}`, bia.acesso)
     expect([alheio.status, inexistente.status]).toEqual([404, 404])
     expect(await alheio.text()).toBe(await inexistente.text())
+  })
+
+  it('mesma Idempotency-Key: repetição simultânea cria um pedido só; outro corpo → 422; sem chave → 400', async () => {
+    const chave = crypto.randomUUID()
+    const respostas = await Promise.all([1, 2, 3].map(() => chamar('/pedidos', ana.acesso, compra, chave)))
+    expect(respostas.map((r) => r.status)).toEqual([201, 201, 201])
+    const corpos = await Promise.all(respostas.map((r) => r.text()))
+    expect(new Set(corpos).size).toBe(1)
+
+    const outro = { itens: [{ produtoId: 'mouse', quantidade: 3 }] }
+    expect((await chamar('/pedidos', ana.acesso, outro, chave)).status).toBe(422)
+    expect((await chamar('/pedidos', ana.acesso, compra, '')).status).toBe(400)
   })
 
   it('lista só os pedidos do cliente, do mais novo ao mais antigo, com cursor', async () => {

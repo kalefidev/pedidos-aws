@@ -25,15 +25,6 @@ function montar(resposta: unknown) {
 }
 
 describe('repositorioDynamoDB', () => {
-  it('grava com as chaves da tabela única e sem sobrescrever', async () => {
-    const { repo, enviado } = montar({})
-    await repo.salvar(pedido)
-    expect(enviado()).toMatchObject({
-      Item: { ...chaves, ...pedido },
-      ConditionExpression: 'attribute_not_exists(PK)',
-    })
-  })
-
   it('lê por id sem devolver as chaves internas', async () => {
     const { repo, enviado } = montar({ Item: { ...chaves, ...pedido } })
     expect(await repo.porId('p1')).toEqual(pedido)

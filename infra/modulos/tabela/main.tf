@@ -14,6 +14,11 @@ resource "aws_dynamodb_table" "esta" {
   range_key                   = "SK"
   deletion_protection_enabled = var.proteger_exclusao
 
+  ttl {
+    attribute_name = "expiraEm"
+    enabled        = true
+  }
+
   attribute {
     name = "PK"
     type = "S"

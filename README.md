@@ -10,7 +10,7 @@ Cliente → API Gateway (JWT do Cognito) → Lambda → DynamoDB
 
 | Rota | O que faz |
 |---|---|
-| `POST /pedidos` | Cria um pedido. O preço vem do catálogo do servidor. |
+| `POST /pedidos` | Cria um pedido. O preço vem do catálogo do servidor. Exige `Idempotency-Key`: repetir a chave com o mesmo corpo devolve a mesma resposta; com outro corpo, 422. |
 | `GET /pedidos/{id}` | Lê um pedido. Pedido de outro cliente responde 404, igual a inexistente. |
 | `GET /pedidos?limite=20&cursor=...` | Lista os pedidos do cliente, do mais novo ao mais antigo. |
 
@@ -42,6 +42,7 @@ npm ci
 npm run lint
 npm run tipos
 npm test
+npm run test:banco   # precisa do DynamoDB Local; endereço em DYNAMODB_LOCAL (padrão http://localhost:8000)
 bash tests/trava-custo.test.sh
 ```
 

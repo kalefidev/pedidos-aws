@@ -20,7 +20,8 @@ const evento = (parte: Partial<Evento>, sub = 'ana') =>
   ({ ...parte, requestContext: { authorizer: { jwt: { claims: { sub } } } } }) as unknown as Evento
 const ctx = {} as Context
 const corpo = (r: Resposta) => JSON.parse(r.body ?? '')
-const post = (body: unknown) => criar(evento({ body: typeof body === 'string' ? body : JSON.stringify(body) }), ctx)
+const post = (body: unknown, headers: Record<string, string> = { 'idempotency-key': 'k1' }) =>
+  criar(evento({ headers, body: typeof body === 'string' ? body : JSON.stringify(body) }), ctx)
 
 describe('POST /pedidos', () => {
   it('cria com o cliente do token e devolve 201 com Location', async () => {
@@ -39,6 +40,17 @@ describe('POST /pedidos', () => {
     ['quantidade em texto', { itens: [{ produtoId: 'mouse', quantidade: '1' }] }],
   ])('400: %s', async (_nome, body) => {
     expect((await post(body)).statusCode).toBe(400)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['ausente', {}],
+    ['vazia', { 'idempotency-key': '' }],
+    ['com espaço', { 'idempotency-key': 'a b' }],
+    ['longa demais', { 'idempotency-key': 'x'.repeat(256) }],
+  ])('400: Idempotency-Key %s', async (_nome, headers) => {
+    const r = await post({ itens: [{ produtoId: 'mouse', quantidade: 1 }] }, headers as Record<string, string>)
+    expect([r.statusCode, corpo(r).erro]).toEqual([400, 'Entrada inválida: idempotency-key'])
     expect(send).not.toHaveBeenCalled()
   })
 

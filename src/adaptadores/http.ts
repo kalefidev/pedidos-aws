@@ -5,7 +5,7 @@ import type {
   Context,
 } from 'aws-lambda'
 import { z } from 'zod'
-import { ErroDeCursor } from '../aplicacao/pedidos.ts'
+import { ErroDeCursor, ErroDeIdempotencia } from '../aplicacao/pedidos.ts'
 import { ErroDePedido } from '../dominio/pedido.ts'
 
 export type Evento = APIGatewayProxyEventV2WithJWTAuthorizer
@@ -28,7 +28,9 @@ export function rota(tratar: (evento: Evento, clienteId: string) => Promise<Resp
     try {
       return await tratar(evento, z.string().min(1).parse(evento.requestContext.authorizer.jwt.claims.sub))
     } catch (erro) {
-      if (erro instanceof ErroDePedido) return json(422, { erro: erro.message })
+      if (erro instanceof ErroDePedido || erro instanceof ErroDeIdempotencia) {
+        return json(422, { erro: erro.message })
+      }
       if (erro instanceof ErroDeCursor || erro instanceof ErroDeEntrada) return json(400, { erro: erro.message })
       logger.error('falha não tratada', { rota: evento.routeKey, erro })
       return json(500, { erro: 'Erro interno' })

@@ -5,6 +5,7 @@ export default defineConfig({
     maxWorkers: 2,
     projects: [
       { test: { name: 'unit', include: ['tests/unit/**/*.test.ts'] } },
+      { test: { name: 'banco', include: ['tests/banco/**/*.test.ts'], testTimeout: 15_000 } },
       {
         test: {
           name: 'integracao',
