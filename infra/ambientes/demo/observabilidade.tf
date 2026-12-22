@@ -43,6 +43,13 @@ locals {
   )
   filas = ["estoque", "notificacao", "estoque-dlq", "notificacao-dlq", "publicar-eventos-dlq"]
 
+  # Métricas de negócio e a função que emite cada uma.
+  negocio = [
+    { metrica = "PedidosPublicados", funcao = module.publicador.nome, rotulo = "publicados" },
+    { metrica = "PedidosConfirmados", funcao = module.consumidor["estoque"].nome, rotulo = "confirmados" },
+    { metrica = "PedidosCancelados", funcao = module.consumidor["estoque"].nome, rotulo = "cancelados" },
+  ]
+
   # Título => métricas do widget. Nomes curtos nas legendas.
   graficos = [
     {
@@ -74,11 +81,11 @@ locals {
     },
     {
       titulo = "Pedidos: publicados, confirmados e cancelados", estatistica = "Sum"
-      metricas = [
-        ["PedidosAws", "PedidosPublicados", "service", module.publicador.nome, { label = "publicados" }],
-        ["PedidosAws", "PedidosConfirmados", "service", module.consumidor["estoque"].nome, { label = "confirmados" }],
-        ["PedidosAws", "PedidosCancelados", "service", module.consumidor["estoque"].nome, { label = "cancelados" }],
-      ]
+      # Sem pedido não há dado, e o gráfico ligaria pontos distantes com uma reta: FILL põe zero.
+      metricas = concat(
+        [for i, m in local.negocio : [{ expression = "FILL(m${i}, 0)", label = m.rotulo, id = "e${i}" }]],
+        [for i, m in local.negocio : ["PedidosAws", m.metrica, "service", m.funcao, { id = "m${i}", visible = false }]],
+      )
     },
     {
       titulo   = "Lambda: execuções simultâneas na conta (limite 10)", estatistica = "Maximum"
