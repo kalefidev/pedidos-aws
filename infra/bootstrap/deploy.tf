@@ -14,7 +14,11 @@ locals {
     "arn:aws:logs:${local.regiao}:${local.conta}:log-group:/aws/lambda/pedidos-aws-*",
     "arn:aws:logs:${local.regiao}:${local.conta}:log-group:/aws/apigateway/pedidos-aws-*",
   ]
-  arn_apis = "arn:aws:apigateway:${local.regiao}::/apis"
+  arn_topicos  = "arn:aws:sns:${local.regiao}:${local.conta}:pedidos-aws-*"
+  arn_filas    = "arn:aws:sqs:${local.regiao}:${local.conta}:pedidos-aws-*"
+  arn_gatilhos = "arn:aws:lambda:${local.regiao}:${local.conta}:event-source-mapping:*"
+  arn_funcoes  = "arn:aws:lambda:${local.regiao}:${local.conta}:function:pedidos-aws-*"
+  arn_apis     = "arn:aws:apigateway:${local.regiao}::/apis"
 }
 
 # Um provedor por conta: outros projetos devem ler este com `data`.
@@ -60,9 +64,33 @@ resource "aws_iam_role_policy_attachment" "deploy" {
 # este limite anexado e não consegue alterá-lo: assim não escala privilégio.
 data "aws_iam_policy_document" "limite_lambda" {
   statement {
-    sid       = "Pedidos"
-    actions   = ["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query"]
+    sid = "Pedidos"
+    actions = [
+      "dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:Query",
+      "dynamodb:UpdateItem", "dynamodb:DeleteItem",
+    ]
     resources = [local.arn_tabelas]
+  }
+  statement {
+    sid = "LerStream"
+    actions = [
+      "dynamodb:DescribeStream", "dynamodb:GetRecords",
+      "dynamodb:GetShardIterator", "dynamodb:ListStreams",
+    ]
+    resources = ["${local.arn_tabelas}/stream/*"]
+  }
+  statement {
+    sid       = "PublicarEvento"
+    actions   = ["sns:Publish"]
+    resources = [local.arn_topicos]
+  }
+  statement {
+    sid = "Filas"
+    actions = [
+      "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes",
+      "sqs:SendMessage", # aviso na DLQ do publicador
+    ]
+    resources = [local.arn_filas]
   }
   statement {
     sid       = "Logs"
@@ -144,7 +172,7 @@ data "aws_iam_policy_document" "deploy" {
       "lambda:ListVersionsByFunction", "lambda:AddPermission", "lambda:RemovePermission",
       "lambda:GetPolicy", "lambda:ListTags", "lambda:TagResource", "lambda:UntagResource",
     ]
-    resources = ["arn:aws:lambda:${local.regiao}:${local.conta}:function:pedidos-aws-*"]
+    resources = [local.arn_funcoes]
   }
 
   # Só administração da tabela. O deploy não lê nem grava pedido.
@@ -153,6 +181,7 @@ data "aws_iam_policy_document" "deploy" {
     actions = [
       "dynamodb:CreateTable", "dynamodb:DeleteTable", "dynamodb:DescribeTable",
       "dynamodb:UpdateTable", "dynamodb:DescribeContinuousBackups", "dynamodb:DescribeTimeToLive",
+      "dynamodb:UpdateTimeToLive",
       "dynamodb:ListTagsOfResource", "dynamodb:TagResource", "dynamodb:UntagResource",
     ]
     resources = [local.arn_tabelas]
@@ -239,4 +268,67 @@ resource "aws_iam_policy" "deploy" {
   name        = "pedidos-aws-deploy"
   description = "Permissao minima do deploy do pedidos-aws"
   policy      = data.aws_iam_policy_document.deploy.json
+}
+
+# Política à parte: uma só passaria do tamanho máximo do IAM (6.144 caracteres).
+data "aws_iam_policy_document" "deploy_eventos" {
+  # Só liga gatilho em Lambda do projeto. Criar não aceita recurso, então vale a condição.
+  statement {
+    sid = "Gatilhos"
+    actions = [
+      "lambda:CreateEventSourceMapping", "lambda:GetEventSourceMapping",
+      "lambda:UpdateEventSourceMapping", "lambda:DeleteEventSourceMapping",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "ArnLike"
+      variable = "lambda:FunctionArn"
+      values   = [local.arn_funcoes]
+    }
+  }
+  statement {
+    sid       = "GatilhosLerTags"
+    actions   = ["lambda:ListTags"]
+    resources = [local.arn_gatilhos]
+  }
+  statement {
+    sid       = "GatilhosTags"
+    actions   = ["lambda:TagResource"]
+    resources = [local.arn_gatilhos]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/projeto"
+      values   = ["pedidos-aws"]
+    }
+  }
+
+  # Só administração: o deploy não publica, não lê e não apaga mensagem.
+  statement {
+    sid = "Topicos"
+    actions = [
+      "sns:CreateTopic", "sns:DeleteTopic", "sns:GetTopicAttributes", "sns:SetTopicAttributes",
+      "sns:ListTagsForResource", "sns:TagResource", "sns:UntagResource",
+      "sns:Subscribe", "sns:Unsubscribe", "sns:GetSubscriptionAttributes", "sns:SetSubscriptionAttributes",
+    ]
+    resources = [local.arn_topicos]
+  }
+  statement {
+    sid = "Filas"
+    actions = [
+      "sqs:CreateQueue", "sqs:DeleteQueue", "sqs:GetQueueAttributes", "sqs:SetQueueAttributes",
+      "sqs:GetQueueUrl", "sqs:ListQueueTags", "sqs:TagQueue", "sqs:UntagQueue",
+    ]
+    resources = [local.arn_filas]
+  }
+}
+
+resource "aws_iam_policy" "deploy_eventos" {
+  name        = "pedidos-aws-deploy-eventos"
+  description = "Permissao minima do deploy para eventos do pedidos-aws"
+  policy      = data.aws_iam_policy_document.deploy_eventos.json
+}
+
+resource "aws_iam_role_policy_attachment" "deploy_eventos" {
+  role       = aws_iam_role.deploy.name
+  policy_arn = aws_iam_policy.deploy_eventos.arn
 }
